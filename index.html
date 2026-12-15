@@ -95,7 +95,7 @@ figcaption{min-height:1em}
 
 <p id="empty">Aucune rubrique pour l’instant.<br>Touche <b>Modifier</b>, puis <b>+ Nouvelle section</b>.</p>
 <p id="none" class="hide">Aucun résultat.</p>
-<div id="ft"><button class="p" type="button" data-a="add">+ Nouvelle section</button><button type="button" data-a="exp">Exporter la sauvegarde</button><button type="button" data-a="site">Charger depuis le site</button><button type="button" data-a="imp">Importer une sauvegarde</button><button type="button" data-a="rst">Rétablir l’original</button></div>
+<div id="ft"><button class="p" type="button" data-a="add">+ Nouvelle section</button><button class="p" type="button" data-a="gh">Envoyer sur GitHub</button><button type="button" data-a="exp">Exporter la sauvegarde</button><button type="button" data-a="site">Charger depuis le site</button><button type="button" data-a="imp">Importer une sauvegarde</button><button type="button" data-a="ghk">Jeton GitHub…</button><button type="button" data-a="rst">Rétablir l’original</button></div>
 </main>
 <div id="tb"><button type="button" data-c="b"><b>Gras</b></button><button type="button" data-c="h">Sous-titre</button><button type="button" data-c="ul">Liste</button><button type="button" data-c="k">Encadré</button><button type="button" data-c="w">Alerte</button><button type="button" data-c="tbl">Tableau</button><button type="button" data-c="ph">Photo</button><div id="tbf"><button type="button" data-c="fd">Supprimer la photo</button></div><div id="tbt"><button type="button" data-c="tr+">+ Ligne</button><button type="button" data-c="tr-">− Ligne</button><button type="button" data-c="tc+">+ Colonne</button><button type="button" data-c="tc-">− Colonne</button><button type="button" data-c="td">Suppr. tableau</button></div></div>
 <input id="fp" type="file" accept="image/*" hidden><input id="fi" type="file" accept=".json,application/json" hidden><div id="fl" role="status"></div>
@@ -268,6 +268,8 @@ function cmd(n){
   if(c)cmd(c);
   else if(a==='add')addSection();
   else if(a==='exp')exportData();
+  else if(a==='gh')pushGH();
+  else if(a==='ghk')setTok(true);
   else if(a==='site')loadSite();
   else if(a==='imp')document.getElementById('fi').click();
   else if(a==='rst')resetAll();
@@ -276,13 +278,51 @@ function loadSite(){
  if(!confirm('Remplacer tes modifications actuelles par la sauvegarde publiée sur le site ?'))return;
  fetch('medecine-sauvegarde.json?'+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 1;return r.json()}).then(function(j){if(!j.html)throw 2;return putPhotos(j.photos).then(function(){apply(j.html);setEdit(false);setEdit(true);save(true);flash('Sauvegarde du site chargée')})}).catch(function(){alert('Impossible de charger medecine-sauvegarde.json depuis le site (pas de réseau, ou fichier absent).')});
 }
-function exportData(){
+function buildData(){
  var html=ser(),ids=(html.match(/data-pid="([^"]+)"/g)||[]).map(function(x){return x.slice(10,-1)});
- Promise.all(ids.map(function(id){return idbGet(id).then(function(d){return [id,d]}).catch(function(){return [id,null]})})).then(function(pr){
+ return Promise.all(ids.map(function(id){return idbGet(id).then(function(d){return [id,d]}).catch(function(){return [id,null]})})).then(function(pr){
   var ph={};pr.forEach(function(x){if(x[1])ph[x[0]]=x[1]});
-  var data=JSON.stringify({v:2,html:html,photos:ph}),blob=new Blob([data],{type:'application/json'}),f=new File([blob],'medecine-sauvegarde.json',{type:'application/json'});
+  return JSON.stringify({v:2,html:html,photos:ph})})
+}
+function exportData(){
+ buildData().then(function(data){
+  var blob=new Blob([data],{type:'application/json'}),f=new File([blob],'medecine-sauvegarde.json',{type:'application/json'});
   var dl=function(){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='medecine-sauvegarde.json';document.body.appendChild(a);a.click();a.remove()};
-  if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Sauvegarde Écho'}).catch(function(e){if(e&&e.name!=='AbortError')dl()})}else dl()})
+  if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Sauvegarde Médecine'}).catch(function(e){if(e&&e.name!=='AbortError')dl()})}else dl()})
+}
+/* envoi direct sur GitHub (jeton stocké uniquement sur cet appareil) */
+var GHK='med.gh',GHR='athbidat/medecine',GHP='medecine-sauvegarde.json';
+function getTok(){try{return localStorage.getItem(GHK)||''}catch(e){return ''}}
+function setTok(force){
+ var t=getTok();
+ if(t&&!force)return t;
+ var v=prompt('Colle ton jeton GitHub (accès limité au dépôt '+GHR+', droit « Contents : Read and write »).\nLaisse vide pour supprimer le jeton enregistré.',t?'':'');
+ if(v===null)return '';
+ v=v.trim();
+ try{if(v)localStorage.setItem(GHK,v);else localStorage.removeItem(GHK)}catch(e){}
+ if(force)flash(v?'Jeton enregistré':'Jeton supprimé');
+ return v;
+}
+function b64(blob){return new Promise(function(ok,ko){var r=new FileReader();r.onload=function(){ok(String(r.result).split(',')[1])};r.onerror=ko;r.readAsDataURL(blob)})}
+function pushGH(){
+ var tok=setTok(false);if(!tok)return;
+ var api='https://api.github.com/repos/'+GHR+'/contents/'+GHP,H={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json'};
+ flash('Envoi en cours…');
+ buildData().then(function(data){return b64(new Blob([data],{type:'application/json'}))}).then(function(content){
+  return fetch(api+'?ref=main&_='+Date.now(),{headers:H,cache:'no-store'}).then(function(r){
+   if(r.status===404)return null;
+   if(!r.ok){var e=new Error('http');e.status=r.status;throw e}
+   return r.json()}).then(function(j){
+   var body={message:'Sauvegarde Médecine '+new Date().toLocaleString('fr-FR'),content:content,branch:'main'};
+   if(j&&j.sha)body.sha=j.sha;
+   return fetch(api,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},H),body:JSON.stringify(body)})}).then(function(r){
+   if(!r.ok){var e=new Error('http');e.status=r.status;throw e}
+   flash('Sauvegarde envoyée sur GitHub');setTimeout(function(){alert('Sauvegarde envoyée sur GitHub. Elle sera visible sur le site dans 1 à 2 minutes.')},300)})
+ }).catch(function(e){
+  var st=e&&e.status;
+  if(st===401||st===403||st===404){try{localStorage.removeItem(GHK)}catch(x){}alert('GitHub a refusé l’envoi (code '+st+'). Le jeton est invalide, expiré, ou n’a pas le droit « Contents : Read and write » sur '+GHR+'. Il a été effacé : touche de nouveau « Envoyer sur GitHub » pour en saisir un autre.')}
+  else if(st===409||st===422)alert('Conflit avec une version plus récente sur GitHub. Réessaie dans un instant.');
+  else alert('Envoi impossible (pas de réseau ?). Tes modifications restent enregistrées sur l’iPhone.')})
 }
 document.getElementById('fi').onchange=function(e){
  var f=e.target.files[0];if(!f)return;var r=new FileReader();
