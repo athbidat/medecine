@@ -28,6 +28,7 @@ main{padding:10px 10px 40px;max-width:720px;margin:0 auto}
 details{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:0 0 10px;overflow:hidden}
 summary{list-style:none;cursor:pointer;padding:14px 14px;font-weight:650;font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 summary::-webkit-details-marker{display:none}
+.t{flex:1}.mv{display:none;gap:6px}body.edit .mv{display:flex}.mv button{font:inherit;font-size:16px;line-height:1;width:38px;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--acc);padding:0}
 summary::after{content:"+";font-size:22px;color:var(--acc);font-weight:400;transition:transform .2s}
 details[open]>summary::after{transform:rotate(45deg)}
 details[open]>summary{border-bottom:1px solid var(--line)}
@@ -111,7 +112,7 @@ wrapTitles();
 function ser(){
  return secs().map(function(d){
   var c=d.cloneNode(true);
-  [].forEach.call(c.querySelectorAll('.ctl'),function(e){e.remove()});
+  [].forEach.call(c.querySelectorAll('.ctl,.mv'),function(e){e.remove()});
   c.removeAttribute('open');c.classList.remove('hide');
   [].forEach.call(c.querySelectorAll('[contenteditable]'),function(e){e.removeAttribute('contenteditable')});
   [].forEach.call(c.querySelectorAll('img'),function(im){var i=im.getAttribute('data-i');if(i!==null){im.setAttribute('data-ref',i);im.removeAttribute('src');im.removeAttribute('data-i')}else if(im.getAttribute('data-pid')){im.removeAttribute('src')}});
@@ -155,6 +156,17 @@ li.onclick=function(){lb.classList.toggle('z')};
 lb.querySelector('button').onclick=function(){lb.style.display='none'};
 /* edition */
 var eb=document.getElementById('eb');
+function mv(d,dir){var s=secs(),k=s.indexOf(d),o=s[k+dir];if(!o)return;
+ if(dir<0)main.insertBefore(d,o);else main.insertBefore(o,d);
+ d.scrollIntoView({block:'nearest'});save(true)}
+function mkmv(d){
+ var sm=d.querySelector(':scope>summary');if(!sm||sm.querySelector('.mv'))return;
+ var w=document.createElement('span');w.className='mv';w.contentEditable='false';
+ [['↑','Monter',-1],['↓','Descendre',1]].forEach(function(x){
+  var b=document.createElement('button');b.type='button';b.textContent=x[0];b.setAttribute('aria-label',x[1]);
+  b.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();mv(d,x[2])});
+  w.appendChild(b)});
+ sm.insertBefore(w,null)}
 function mkctl(d){
  if(d.querySelector(':scope>.ctl'))return;
  var c=document.createElement('div');c.className='ctl cb';c.contentEditable='false';
@@ -165,9 +177,7 @@ function mkctl(d){
   var b=document.createElement('button');b.type='button';b.textContent=x[0];b.setAttribute('aria-label',x[1]);
   b.onclick=function(){
    if(x[2]===0){if(confirm('Supprimer la section « '+d.querySelector('.t').textContent+' » ?')){d.remove();save(true)}return}
-   var s=secs(),k=s.indexOf(d),o=s[k+x[2]];if(!o)return;
-   if(x[2]<0)main.insertBefore(d,o);else main.insertBefore(o,d);
-   d.scrollIntoView({block:'nearest'});save(true)};
+   mv(d,x[2])};
   c.appendChild(b)});
  d.insertBefore(c,d.querySelector('.b'));
 }
@@ -175,18 +185,17 @@ function setEdit(on){
  document.body.classList.toggle('edit',on);eb.textContent=on?'Terminé':'Modifier';
  secs().forEach(function(d){
   var b=d.querySelector('.b');
-  if(on){d.open=true;b.contentEditable='true';mkctl(d)}
-  else{b.removeAttribute('contenteditable');var c=d.querySelector(':scope>.ctl');if(c)c.remove();d.open=false}});
+  if(on){d.open=false;b.contentEditable='true';mkctl(d);mkmv(d)}
+  else{b.removeAttribute('contenteditable');var c=d.querySelector(':scope>.ctl');if(c)c.remove();var m=d.querySelector(':scope>summary>.mv');if(m)m.remove();d.open=false}});
  if(!on){save()}
  else{window.scrollTo(0,0)}
 }
 eb.onclick=function(){setEdit(!document.body.classList.contains('edit'))};
-main.addEventListener('click',function(e){if(document.body.classList.contains('edit')&&e.target.closest('summary'))e.preventDefault()},true);
 main.addEventListener('input',function(e){if(e.target.closest&&e.target.closest('.b'))save()});
 function addSection(){
  var d=document.createElement('details');d.id='s'+Date.now();
  d.innerHTML='<summary><span class="t">Nouvelle section</span></summary><div class="b"><p>Écrivez ici…</p></div>';
- main.insertBefore(d,none);d.open=true;d.querySelector('.b').contentEditable='true';mkctl(d);
+ main.insertBefore(d,none);d.open=true;d.querySelector('.b').contentEditable='true';mkctl(d);mkmv(d);
  d.scrollIntoView();save(true);
 }
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}
